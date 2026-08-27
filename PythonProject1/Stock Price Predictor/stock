@@ -1,0 +1,508 @@
+import numpy as np
+import pandas as pd
+import yfinance as yf
+from keras.models import load_model
+import streamlit as st
+from matplotlib import pyplot as plt
+from sklearn.preprocessing import MinMaxScaler
+
+# ----------------------------
+# 1️⃣ Load the trained model
+# ----------------------------
+model = load_model(r"D:\PythonProject1\Stock Price Predictor\stock_model.keras")
+
+# ----------------------------
+# 2️⃣ Streamlit App Header
+# ----------------------------
+st.set_page_config(page_title="Stock Market Predictor", layout="wide")
+st.header('📈 Stock Market Predictor')
+
+# ----------------------------
+# 3️⃣ User Input
+# ----------------------------
+stock = st.text_input('Enter Stock Symbol (e.g. AAPL, GOOG, MSFT)', 'GOOG')
+start = '2015-01-01'
+end = '2025-10-28'
+
+# ----------------------------
+# 4️⃣ Download Stock Data
+# ----------------------------
+data = yf.download(stock, start, end)
+
+if data.empty:
+    st.error("⚠️ No data found. Please enter a valid stock symbol.")
+    st.stop()
+
+st.subheader('Stock Data (from Yahoo Finance)')
+st.dataframe(data.tail(10))
+
+# ----------------------------
+# 5️⃣ Train/Test Split
+# ----------------------------
+data_train = pd.DataFrame(data['Close'][0:int(len(data)*0.80)])
+data_test = pd.DataFrame(data['Close'][int(len(data)*0.80):])
+
+# ----------------------------
+# 6️⃣ Scale Data
+# ----------------------------
+scaler = MinMaxScaler(feature_range=(0, 1))
+data_train_scale = scaler.fit_transform(data_train)
+
+# ----------------------------
+# 7️⃣ Prepare Data for Prediction
+# ----------------------------
+past_100_days = data_train.tail(100)
+data_test = pd.concat([past_100_days, data_test], ignore_index=True)
+data_test_scale = scaler.transform(data_test)
+
+x, y = [], []
+for i in range(100, data_test_scale.shape[0]):
+    x.append(data_test_scale[i-100:i])
+    y.append(data_test_scale[i])
+
+x, y = np.array(x), np.array(y)
+
+# ----------------------------
+# 8️⃣ Moving Averages Visualization
+# ----------------------------
+st.subheader('Price vs MA50')
+ma_50 = data['Close'].rolling(window=50).mean()
+fig1 = plt.figure(figsize=(10, 5))
+plt.plot(ma_50, color='orange', label='MA 50')
+plt.plot(data['Close'], color='blue', label='Closing Price')
+plt.legend()
+st.pyplot(fig1)
+
+st.subheader('Price vs MA50 vs MA100')
+ma_100 = data['Close'].rolling(window=100).mean()
+fig2 = plt.figure(figsize=(10, 5))
+plt.plot(ma_50, color='orange', label='MA 50')
+plt.plot(ma_100, color='red', label='MA 100')
+plt.plot(data['Close'], color='blue', label='Closing Price')
+plt.legend()
+st.pyplot(fig2)
+
+st.subheader('Price vs MA100 vs MA200')
+ma_200 = data['Close'].rolling(window=200).mean()
+fig3 = plt.figure(figsize=(10, 5))
+plt.plot(ma_100, color='red', label='MA 100')
+plt.plot(ma_200, color='green', label='MA 200')
+plt.plot(data['Close'], color='blue', label='Closing Price')
+plt.legend()
+st.pyplot(fig3)
+
+# ----------------------------
+# 9️⃣ Predict using LSTM model
+# ----------------------------
+with st.spinner('Predicting stock prices...'):
+    predict = model.predict(x)
+
+# ----------------------------
+# 🔟 Reverse Scaling (Back to original prices)
+# ----------------------------
+scale = 1 / scaler.scale_[0]
+predict = predict * scale
+y = y * scale
+
+predict = predict.flatten()
+y = y.flatten()
+
+# ----------------------------
+# 11️⃣ Plot Predicted vs Actual
+# ----------------------------
+st.subheader('Predicted vs Original Closing Price')
+fig4 = plt.figure(figsize=(10, 5))
+plt.plot(y, color='green', label='Original Price')
+plt.plot(predict, color='red', label='Predicted Price')
+plt.xlabel('Time')
+plt.ylabel('Stock Price (USD)')
+plt.legend()
+st.pyplot(fig4)
+
+st.success('✅ Prediction complete! Scroll up to see all visualizations.')
+
+
+#code2
+
+import numpy as np
+import pandas as pd
+import yfinance as yf
+from keras.models import load_model
+import streamlit as st
+from sklearn.preprocessing import MinMaxScaler
+import matplotlib.pyplot as plt
+import os
+import requests
+from transformers import AutoTokenizer, AutoModelForSequenceClassification
+import torch
+
+# Load trained model
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))   # current folder: app
+MODEL_PATH = os.path.join(BASE_DIR, "..", "model", "converted_stock_model.keras")
+
+model = load_model(MODEL_PATH)
+
+# Streamlit app title
+st.title("📈 Stock Market Predictor")
+
+st.write("Welcome! This app predicts stock prices using a trained deep learning model (LSTM).")
+# User input for stock symbol
+stock = st.text_input("Enter Stock Symbol", "GOOG")
+start = "2015-01-01"
+end = "2025-10-28"
+
+# Download data
+data = yf.download(stock, start=start, end=end)
+
+# Show full data (not truncated)
+st.subheader("Full Stock Data (2015–2025)")
+st.dataframe(data, use_container_width=True, height=500)  # full table scrollable
+
+# Split data
+data_train = pd.DataFrame(data.Close[0:int(len(data)*0.80)])
+data_test = pd.DataFrame(data.Close[int(len(data)*0.80):])
+
+# Scaling
+scaler = MinMaxScaler(feature_range=(0,1))
+past_100_days = data_train.tail(100)
+data_test = pd.concat([past_100_days, data_test], ignore_index=True)
+data_test_scale = scaler.fit_transform(data_test)
+
+# ----- Graph 1: Price vs MA50 -----
+st.subheader("Price vs MA50")
+ma_50 = data.Close.rolling(50).mean()
+fig1, ax1 = plt.subplots(figsize=(8,6))
+ax1.plot(data.Close, label='Closing Price', color='blue')
+ax1.plot(ma_50, label='MA 50', color='red')
+ax1.legend()
+st.pyplot(fig1)
+
+# ----- Graph 2: Price vs MA50 vs MA100 -----
+st.subheader("Price vs MA50 vs MA100")
+ma_100 = data.Close.rolling(100).mean()
+fig2, ax2 = plt.subplots(figsize=(8,6))
+ax2.plot(data.Close, label='Closing Price', color='green')
+ax2.plot(ma_50, label='MA 50', color='red')
+ax2.plot(ma_100, label='MA 100', color='orange')
+ax2.legend()
+st.pyplot(fig2)
+
+# ----- Graph 3: Price vs MA100 vs MA200 -----
+st.subheader("Price vs MA100 vs MA200")
+ma_200 = data.Close.rolling(200).mean()
+fig3, ax3 = plt.subplots(figsize=(8,6))
+ax3.plot(data.Close, label='Closing Price', color='green')
+ax3.plot(ma_100, label='MA 100', color='red')
+ax3.plot(ma_200, label='MA 200', color='blue')
+ax3.legend()
+st.pyplot(fig3)
+
+# ----- Prediction -----
+x, y = [], []
+for i in range(100, data_test_scale.shape[0]):
+    x.append(data_test_scale[i-100:i])
+    y.append(data_test_scale[i])
+x, y = np.array(x), np.array(y)
+
+predicted = model.predict(x)
+
+scale_factor = 1 / scaler.scale_[0]
+predicted = predicted * scale_factor
+y = y * scale_factor
+
+predicted = predicted.flatten()
+y = y.flatten()
+
+
+# ----- Graph 4: Predicted vs Actual -----
+from sklearn.metrics import mean_squared_error
+
+# Calculate MSE (Mean Squared Error)
+mse = mean_squared_error(y, predicted)
+rmse = np.sqrt(mse)
+
+# Evaluate model performance
+if rmse < 10:
+    performance = "Excellent performance ✅"
+elif rmse < 50:
+    performance = "Good performance 👍"
+elif rmse < 100:
+    performance = "Average performance ⚠️"
+else:
+    performance = "Needs improvement ❌"
+
+# Display results
+st.subheader("Predicted Price vs Actual Price")
+
+fig4, ax4 = plt.subplots(figsize=(8,6))
+ax4.plot(y, color='blue', label='Actual Price (Real Data)')
+ax4.plot(predicted, color='red', label='Predicted Price (Model Output)')
+ax4.set_title("Model Prediction vs Actual Stock Price")
+ax4.set_xlabel("Time (Test Data Range)")
+ax4.set_ylabel("Stock Price (USD)")
+ax4.legend()
+st.pyplot(fig4)
+
+# Show numerical evaluation
+st.markdown(f"### 📊 Model Evaluation")
+st.write(f"**Root Mean Squared Error (RMSE):** {rmse:.2f}")
+st.write(f"**Interpretation:** {performance}")
+
+# Optional note for viewers
+st.info(
+    "🧠 The blue line represents the real stock prices from Yahoo Finance, "
+    "and the red line shows the model’s predictions. "
+    "The closer these lines are, the more accurate the model’s forecasts."
+)
+
+# -------------------------------
+# 🔮 Future Price Prediction Section
+# -------------------------------
+st.subheader("🔮 Predict Future Stock Prices")
+
+future_days = st.slider("Select how many future days to predict:", 5, 60, 30)
+
+if st.button("Predict Future"):
+    # Prepare last 100 days from data
+    last_100_days = data.Close[-100:].values
+    last_100_days_scaled = scaler.transform(last_100_days.reshape(-1, 1))
+
+    future_predictions = []
+    input_seq = list(last_100_days_scaled.flatten())
+
+    for _ in range(future_days):
+        x_input = np.array(input_seq[-100:]).reshape(1, 100, 1)
+        next_pred = model.predict(x_input)
+        next_pred_value = next_pred[0][0]
+        future_predictions.append(next_pred_value)
+        input_seq.append(next_pred_value)
+
+    # Reverse scaling to get real prices
+    future_predictions = np.array(future_predictions).reshape(-1, 1)
+    future_predictions = future_predictions / scaler.scale_[0]
+
+    # Create future dates
+    last_date = data.index[-1]
+    future_dates = pd.date_range(last_date + pd.Timedelta(days=1), periods=future_days)
+
+    # Make dataframe for display
+    future_df = pd.DataFrame({
+        "Date": future_dates,
+        "Predicted Close": future_predictions.flatten()
+    }).set_index("Date")
+
+    st.write("### 📅 Predicted Future Prices")
+    st.dataframe(future_df, use_container_width=True)
+
+    # Plot future predictions
+    fig5, ax5 = plt.subplots(figsize=(8, 6))
+    ax5.plot(data.index, data["Close"], label="Historical Price", color="blue")
+    ax5.plot(future_df.index, future_df["Predicted Close"], label="Future Prediction", color="red", linestyle="dashed")
+    ax5.set_title(f"{stock} - Next {future_days} Days Prediction")
+    ax5.legend()
+    st.pyplot(fig5)
+
+    st.success(f"✅ Predicted next {future_days} days successfully! (It is not 100% True)")
+
+# -------------------------------
+# 💾 CSV Download Options (Improved)
+# -------------------------------
+st.subheader("💾 Download Data")
+
+# Option 1: Download raw historical data
+data_to_save = data.copy()
+data_to_save.index = data_to_save.index.strftime("%Y-%m-%d")  # format date cleanly
+csv_data = data_to_save.to_csv().encode('utf-8')
+st.download_button(
+    label="⬇️ Download Historical Data (CSV)",
+    data=csv_data,
+    file_name=f"{stock}_historical_data.csv",
+    mime="text/csv"
+)
+
+# Option 2: Download predicted future data (only if exists)
+if 'future_df' in locals():
+    future_to_save = future_df.copy()
+    future_to_save.index = future_to_save.index.strftime("%Y-%m-%d")  # clean dates
+    csv_future = future_to_save.to_csv().encode('utf-8')
+    st.download_button(
+        label="⬇️ Download Predicted Future Prices (CSV)",
+        data=csv_future,
+        file_name=f"{stock}_future_predictions.csv",
+        mime="text/csv"
+    )
+from textblob import TextBlob
+import requests
+from bs4 import BeautifulSoup
+
+st.subheader("📰 Market Sentiment Analysis")
+
+def get_news(stock):
+    url = f"https://news.google.com/search?q={stock}+stock&hl=en-IN&gl=IN&ceid=IN:en"
+    headers = {"User-Agent": "Mozilla/5.0"}
+    res = requests.get(url, headers=headers)
+    soup = BeautifulSoup(res.text, "html.parser")
+
+    # Updated selector for headlines
+    headlines = []
+    for item in soup.find_all("a", attrs={"class": ["JtKRv", "WwrzSb"]}):
+        text = item.get_text().strip()
+        if text and text not in headlines:
+            headlines.append(text)
+
+    # Fallback: old selector (for older versions)
+    if not headlines:
+        headlines = [h.text for h in soup.select("a.DY5T1d")]
+
+    return headlines[:10]  # Return top 10
+
+
+def analyze_sentiment(headlines):
+    sentiments = []
+    for h in headlines:
+        score = TextBlob(h).sentiment.polarity
+        sentiments.append(score)
+    avg_score = np.mean(sentiments)
+    return avg_score, sentiments
+
+# Get headlines
+news_headlines = get_news(stock)
+
+if news_headlines:
+    avg_score, sentiments = analyze_sentiment(news_headlines)
+
+    # Display headlines with sentiment
+    for i, h in enumerate(news_headlines):
+        emoji = "😊" if sentiments[i] > 0 else "😐" if sentiments[i] == 0 else "😞"
+        st.write(f"{emoji} {h}")
+
+    st.write("---")
+    st.markdown(f"**🧠 Overall Sentiment Score:** `{avg_score:.2f}`")
+
+    if avg_score > 0.05:
+        st.success("Market Sentiment: 📈 Positive — Traders feel optimistic!")
+    elif avg_score < -0.05:
+        st.error("Market Sentiment: 📉 Negative — Traders are cautious or fearful.")
+    else:
+        st.info("Market Sentiment: 😐 Neutral — No strong trend detected.")
+else:
+    st.warning("⚠️ No recent news found for this stock.")
+
+import requests
+import streamlit as st
+
+
+def get_stock_news(query):
+    api_key = "e359971d093b46d8ab10c6edcbef9330"  # 🔑 Replace this with your real API key from https://newsapi.org/
+    url = f"https://newsapi.org/v2/everything?q={query}&sortBy=publishedAt&language=en&apiKey={api_key}"
+
+    response = requests.get(url)
+    data = response.json()
+
+    # 🧠 Handle errors safely
+    if data.get("status") != "ok" or "articles" not in data:
+        st.warning("⚠️ No recent news found or invalid API key.")
+        return []
+
+    # ✅ Extract key info safely
+    news_items = []
+    for article in data["articles"][:8]:  # top 8 headlines
+        title = article.get("title", "No title available")
+        url = article.get("url", "#")
+        published = article.get("publishedAt", "Unknown date")[:10]  # YYYY-MM-DD
+        source = article.get("source", {}).get("name", "Unknown source")
+
+        news_items.append({
+            "title": title,
+            "url": url,
+            "published": published,
+            "source": source
+        })
+
+    return news_items
+
+
+def load_finbert():
+    tokenizer = AutoTokenizer.from_pretrained("ProsusAI/finbert")
+    model = AutoModelForSequenceClassification.from_pretrained("ProsusAI/finbert")
+    return tokenizer, model
+
+tokenizer, sentiment_model = load_finbert()
+
+@st.cache_resource
+def load_finbert():
+    tokenizer = AutoTokenizer.from_pretrained("ProsusAI/finbert")
+    model = AutoModelForSequenceClassification.from_pretrained("ProsusAI/finbert")
+    return tokenizer, model
+
+tokenizer, sentiment_model = load_finbert()
+
+def get_sentiment(text):
+    # Ensure text is string to avoid ValueError
+    if not isinstance(text, str):
+        text = str(text)
+
+    # Tokenize and predict
+    inputs = tokenizer(text, return_tensors="pt", truncation=True, padding=True)
+    with torch.no_grad():
+        outputs = sentiment_model(**inputs)
+
+    # Apply softmax to get probabilities
+    scores = torch.nn.functional.softmax(outputs.logits, dim=1)
+    labels = ["Negative", "Neutral", "Positive"]
+
+    label_index = torch.argmax(scores).item()
+    confidence = torch.max(scores).item() * 100
+    sentiment_label = labels[label_index]
+
+    return sentiment_label, confidence
+
+st.header("📰 Latest News & Sentiment")
+
+company = stock.upper()
+news_items = get_stock_news(company)
+
+if news_items:
+    for news in news_items:
+        sentiment_label, confidence = get_sentiment(news["title"])
+
+        # Assign color for each sentiment
+        if sentiment_label == "Positive":
+            color = "green"
+            emoji = "😊"
+        elif sentiment_label == "Negative":
+            color = "red"
+            emoji = "😞"
+        else:
+            color = "orange"
+            emoji = "😐"
+
+        # Display nicely formatted headline with colored sentiment
+        st.markdown(
+            f"""
+            <div style="background-color:#f9f9f9; padding:10px; border-radius:10px; margin-bottom:10px;">
+                <b><a href="{news['url']}" target="_blank" style="text-decoration:none; color:#0073e6;">{news['title']}</a></b><br>
+                🗓️ <i>{news['published']}</i> | 📰 {news['source']}<br>
+                <b style="color:{color};">Sentiment: {emoji} {sentiment_label} ({confidence:.1f}%)</b>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+else:
+    st.info("⚠️ No recent news found for this stock.")
+
+
+
+st.title("📈 Stock Market News Sentiment Analysis")
+company = st.text_input("Enter Company Name:", "Google")
+
+if st.button("Analyze Sentiment"):
+    st.write(f"Fetching latest news for **{company}**...")
+    headlines = get_stock_news(company)
+
+    if not headlines:
+        st.warning("No recent headlines found!")
+    else:
+        for headline in headlines:
+            sentiment = get_sentiment(headline)
+            st.markdown(f"**{sentiment}** — {headline}")
